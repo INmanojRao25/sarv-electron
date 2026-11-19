@@ -255,6 +255,11 @@ function FilePane(opts) {
     setCompare(map, hideIdentical) { state.compare = map; state.hideIdentical = hideIdentical; render(); },
     setEditing(paths) { state.editing = new Set(paths || []); render(); },
     selectedEntries() { return selectedItems().map(entryFor); },
+    // Only the rows the user can see, so a filter or hidden files are respected.
+    selectAll() {
+      state.selection = new Set(visibleItems().map((i) => i.name));
+      render();
+    },
     items() { return state.items; },
     joinPath,
   };

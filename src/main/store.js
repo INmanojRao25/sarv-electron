@@ -25,8 +25,9 @@ const DEFAULT_SETTINGS = {
   associations: [],
   // "&Watch locally edited files and prompt to upload modifications"
   watchEditedFiles: true,
-  // 'auto' uploads silently on save, 'prompt' asks first
-  uploadOnSave: 'auto',
+  // 'auto' uploads silently on save, 'prompt' asks first. Defaults to 'prompt'
+  // so a save in the editor never changes the server file without a confirm.
+  uploadOnSave: 'prompt',
   // Where edit sessions download to (empty -> OS temp dir)
   editTempDir: '',
 
@@ -88,6 +89,23 @@ const DEFAULT_SETTINGS = {
   hideIdentical: false,
   syncBrowsing: false,
 };
+
+/**
+ * Site background colours. The first seven are the set FileZilla offers in its
+ * Site Manager ("Background color"); the rest are extra named colours. A site
+ * may also store a custom "#rrggbb" value. An empty string means no colour.
+ */
+const SITE_COLORS = [
+  'red', 'green', 'blue', 'yellow', 'cyan', 'magenta', 'orange',
+  'purple', 'pink', 'teal', 'lime', 'brown', 'indigo', 'navy', 'gray',
+];
+
+/** Anything unknown (old records, hand-edited files) falls back to no colour. */
+function cleanColor(value) {
+  const color = String(value || '').trim().toLowerCase();
+  if (SITE_COLORS.includes(color)) return color;
+  return /^#[0-9a-f]{6}$/.test(color) ? color : '';
+}
 
 let dir = null;
 
@@ -181,6 +199,7 @@ function publicSite(site) {
     folder: site.folder || '',
     comments: site.comments || '',
     syncBrowsing: Boolean(site.syncBrowsing),
+    color: cleanColor(site.color),
     hasPassword: Boolean(site.password),
     hasPassphrase: Boolean(site.passphrase),
   };
@@ -218,6 +237,7 @@ function buildRecord(site, existing) {
     folder: pick(site.folder, { key: 'folder', dflt: '' }),
     comments: pick(site.comments, { key: 'comments', dflt: '' }),
     syncBrowsing: Boolean(pick(site.syncBrowsing, { key: 'syncBrowsing', dflt: false })),
+    color: cleanColor(pick(site.color, { key: 'color', dflt: '' })),
     password: prev.password || '',
     passphrase: prev.passphrase || '',
   };
@@ -471,6 +491,7 @@ function setLastSession(data) {
 
 module.exports = {
   DEFAULT_SETTINGS,
+  SITE_COLORS,
   listFolders,
   addFolder,
   renameFolder,

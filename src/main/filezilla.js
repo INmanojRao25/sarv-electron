@@ -16,7 +16,7 @@ const path = require('path');
  *         <User>..</User><Pass encoding="base64">..</Pass><Logontype>1</Logontype>
  *         <Keyfile>..</Keyfile><Name>..</Name><Comments>..</Comments>
  *         <RemoteDir>1 0 3 usr 3 lib</RemoteDir><LocalDir>..</LocalDir>
- *         <SyncBrowsing>0</SyncBrowsing>
+ *         <SyncBrowsing>0</SyncBrowsing><Colour>1</Colour>
  *       </Server>
  *     </Servers>
  *   </FileZilla3>
@@ -161,6 +161,40 @@ const PROTOCOL_NAMES = {
 const LOGON_IN = { 0: 'password', 1: 'password', 2: 'password', 3: 'password', 4: 'password', 5: 'key', 6: 'agent' };
 const LOGON_OUT = { password: 1, key: 5, agent: 6 };
 
+// FileZilla site "Background color": 0 none, 1 red, 2 green, 3 blue,
+// 4 yellow, 5 cyan, 6 magenta, 7 orange.
+const COLOUR_IN = { 1: 'red', 2: 'green', 3: 'blue', 4: 'yellow', 5: 'cyan', 6: 'magenta', 7: 'orange' };
+const COLOUR_OUT = { red: 1, green: 2, blue: 3, yellow: 4, cyan: 5, magenta: 6, orange: 7 };
+
+// Hex values of our named site colours (kept in sync with SITE_COLORS in
+// src/renderer/app.js). Used only to map colours FileZilla does not know.
+const COLOUR_HEX = {
+  red: '#e5484d', green: '#30a46c', blue: '#3e63dd', yellow: '#e5b800',
+  cyan: '#05a2c2', magenta: '#d6409f', orange: '#f76b15',
+  purple: '#8e4ec6', pink: '#e93d82', teal: '#12a594', lime: '#7cb518',
+  brown: '#a07553', indigo: '#3a5ccc', navy: '#1e3a8a', gray: '#8b8d98',
+};
+
+/**
+ * FileZilla only knows seven colours, so an extra named colour or a custom
+ * "#rrggbb" is exported as the nearest of those seven (by RGB distance).
+ */
+function colourOut(color) {
+  if (!color) return 0;
+  if (COLOUR_OUT[color]) return COLOUR_OUT[color];
+  const hex = COLOUR_HEX[color] || color;
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return 0;
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const target = rgb(hex);
+  let best = 0;
+  let bestDistance = Infinity;
+  for (const [name, code] of Object.entries(COLOUR_OUT)) {
+    const distance = rgb(COLOUR_HEX[name]).reduce((sum, v, i) => sum + (v - target[i]) ** 2, 0);
+    if (distance < bestDistance) { bestDistance = distance; best = code; }
+  }
+  return best;
+}
+
 function defaultPort(protocol) {
   return protocol === 'sftp' ? 22 : 21;
 }
@@ -256,6 +290,7 @@ function mapServer(node, folderPath, skipped) {
     localPath: childText(node, 'LocalDir'),
     comments: childText(node, 'Comments'),
     syncBrowsing: childText(node, 'SyncBrowsing') === '1',
+    color: COLOUR_IN[Number(childText(node, 'Colour'))] || '',
   };
 }
 
@@ -294,6 +329,7 @@ function writeSites(sites, options) {
     if (site.localPath) put('LocalDir', site.localPath);
     put('SyncBrowsing', site.syncBrowsing ? 1 : 0);
     put('DirectoryComparison', 0);
+    put('Colour', colourOut(site.color));
     lines.push(`${pad}</Server>`);
     return lines.join('\n');
   };

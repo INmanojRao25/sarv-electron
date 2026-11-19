@@ -51,11 +51,15 @@
 <div id="panes">
   <section class="pane" id="pane-local">
     <header>
-      <span class="pane-title">Local site:</span>
-      <input class="path" id="local-path" spellcheck="false" />
-      <button class="icon" data-act="up" title="Up">↑</button>
-      <button class="icon" data-act="refresh" title="Refresh">⟳</button>
-      <input class="filter" data-act="filter" placeholder="filter files" size="16" />
+      <div class="pane-row">
+        <span class="pane-title">Local site:</span>
+        <input class="path" id="local-path" spellcheck="false" />
+      </div>
+      <div class="pane-row">
+        <button class="icon" data-act="up" title="Up">↑</button>
+        <button class="icon" data-act="refresh" title="Refresh">⟳</button>
+        <input class="filter" data-act="filter" placeholder="filter files" size="16" />
+      </div>
     </header>
     <div class="table-wrap"><table>
       <thead><tr>
@@ -74,11 +78,15 @@
   <section class="pane" id="pane-remote">
     <div class="tabs-bar" id="remote-tabs"></div>
     <header>
-      <span class="pane-title">Remote site:</span>
-      <input class="path" id="remote-path" spellcheck="false" />
-      <button class="icon" data-act="up" title="Up">↑</button>
-      <button class="icon" data-act="refresh" title="Refresh">⟳</button>
-      <input class="filter" data-act="filter" placeholder="filter files" size="16" />
+      <div class="pane-row">
+        <span class="pane-title">Remote site:</span>
+        <input class="path" id="remote-path" spellcheck="false" />
+      </div>
+      <div class="pane-row">
+        <button class="icon" data-act="up" title="Up">↑</button>
+        <button class="icon" data-act="refresh" title="Refresh">⟳</button>
+        <input class="filter" data-act="filter" placeholder="filter files" size="16" />
+      </div>
     </header>
     <div class="table-wrap"><table>
       <thead><tr>
@@ -129,6 +137,38 @@
 <div id="ctxmenu" class="ctxmenu hidden"></div>
 <div id="modal-host" class="hidden"></div>
 <div id="toasts"></div>
+
+<!-- upload loader: the app icon (build/icon.svg) with its ring of dots spinning -->
+<div id="upload-loader" class="hidden" aria-live="polite">
+  <div class="loader-card">
+    <svg class="loader-logo" viewBox="64 56 896 896" aria-hidden="true">
+      <rect x="64" y="56" width="896" height="896" rx="208" ry="208" fill="#1D4F91"/>
+      <circle cx="512" cy="512" r="372" fill="#ffffff"/>
+      <g class="loader-ring">
+        <circle cx="512.0" cy="212.0" r="44" fill="#EE7B30"/>
+        <circle cx="626.8" cy="234.8" r="44" fill="#1D4F91"/>
+        <circle cx="724.1" cy="299.9" r="44" fill="#EE7B30"/>
+        <circle cx="789.2" cy="397.2" r="44" fill="#1D4F91"/>
+        <circle cx="812.0" cy="512.0" r="44" fill="#EE7B30"/>
+        <circle cx="789.2" cy="626.8" r="44" fill="#1D4F91"/>
+        <circle cx="724.1" cy="724.1" r="44" fill="#EE7B30"/>
+        <circle cx="626.8" cy="789.2" r="44" fill="#1D4F91"/>
+        <circle cx="512.0" cy="812.0" r="44" fill="#EE7B30"/>
+        <circle cx="397.2" cy="789.2" r="44" fill="#1D4F91"/>
+        <circle cx="299.9" cy="724.1" r="44" fill="#EE7B30"/>
+        <circle cx="234.8" cy="626.8" r="44" fill="#1D4F91"/>
+        <circle cx="212.0" cy="512.0" r="44" fill="#EE7B30"/>
+        <circle cx="234.8" cy="397.2" r="44" fill="#1D4F91"/>
+        <circle cx="299.9" cy="299.9" r="44" fill="#EE7B30"/>
+        <circle cx="397.2" cy="234.8" r="44" fill="#1D4F91"/>
+      </g>
+      <text x="512" y="512" fill="#1D4F91" font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+            font-size="400" font-weight="700" text-anchor="middle" dominant-baseline="central"
+            letter-spacing="-8">E</text>
+    </svg>
+    <div class="loader-text"></div>
+  </div>
+</div>
 
 <script src="lib.js"></script>
 <script src="panes.js"></script>

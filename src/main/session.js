@@ -101,6 +101,9 @@ class Session {
         status: it.status,
         error: it.error || '',
         connection: it.connection || 0,
+        // Transfers started by transferNow() (the edit-in-editor flow) report
+        // their own result, so the renderer skips them in its summary toast.
+        internal: Boolean(it.onDone),
       })),
     });
   }
@@ -184,6 +187,8 @@ class Session {
         syncBrowsing: Boolean(cfg.syncBrowsing),
         siteName: cfg.name || cfg.host,
         siteId: cfg.siteId || null,
+        // Saved site colour, so the tab and panes can show which server this is.
+        color: cfg.color || '',
       };
 
       const breakdown = adapter.describeTimings ? adapter.describeTimings() : '';

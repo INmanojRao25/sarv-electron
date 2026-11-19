@@ -82,7 +82,11 @@ function buildMenu() {
       label: '&Edit',
       submenu: [
         { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
-        { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
+        { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
+        // Not role 'selectAll': that selects every piece of text in the window.
+        // The renderer selects the files of the active pane instead, and falls
+        // back to the native text select-all inside inputs and dialogs.
+        { label: 'Select All', accelerator: 'CmdOrCtrl+A', click: () => send('select-all') },
         { type: 'separator' },
         { label: 'Settings...', click: () => send('settings') },
       ],

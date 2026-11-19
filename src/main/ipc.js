@@ -10,7 +10,7 @@ const store = require('./store');
 const localfs = require('./localfs');
 const filezilla = require('./filezilla');
 const SessionManager = require('./session-manager');
-const { detectEditors } = require('./editor');
+const { detectEditors, launchEditor, resolveEditorConfig } = require('./editor');
 
 /**
  * Every renderer call lands here. Handlers always resolve with
@@ -213,6 +213,13 @@ function register(getWindow) {
     const err = await shell.openPath(p);
     if (err) throw new Error(err);
     return true;
+  });
+  // Local files are edited with the same editor as remote files (Settings >
+  // default editor and filetype associations). shell.openPath would hand them
+  // to the macOS default app instead, which opens .html files in a browser.
+  handle('local:edit', async ({ path: p }) => {
+    const cfg = resolveEditorConfig(p, store.getSettings());
+    return launchEditor(p, cfg);
   });
   handle('local:pickDir', async () => {
     const res = await dialog.showOpenDialog(getWindow(), { properties: ['openDirectory', 'createDirectory'] });

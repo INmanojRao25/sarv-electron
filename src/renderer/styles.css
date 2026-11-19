@@ -134,14 +134,17 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; color: var(-
   border-top: 0;
 }
 .pane + #pane-divider { border: 0; }
+/* Two rows: the path gets a full line of its own so long paths stay readable,
+   and the navigation buttons and filter sit on the row below it. */
 .pane header {
-  display: flex; align-items: center; gap: 5px;
+  display: flex; flex-direction: column; gap: 5px;
   padding: 5px 7px;
   border-bottom: 1px solid var(--border);
 }
+.pane-row { display: flex; align-items: center; gap: 5px; }
 .pane-title { color: var(--muted); white-space: nowrap; }
 .pane .path { flex: 1; min-width: 60px; font-family: var(--mono); font-size: 12px; }
-.pane .filter { width: 160px; flex: 0 0 160px; }
+.pane .filter { flex: 1; min-width: 80px; }
 .pane-status {
   padding: 3px 8px;
   border-top: 1px solid var(--border);
@@ -151,6 +154,10 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; color: var(-
 
 .table-wrap { flex: 1; overflow: auto; min-height: 0; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+/* File panes size columns to their content so long names are never cut;
+   the pane scrolls horizontally when the names are wider than the pane. */
+.pane table { width: auto; min-width: 100%; table-layout: auto; }
+.pane tbody td:first-child { overflow: visible; text-overflow: clip; }
 thead th {
   position: sticky; top: 0; z-index: 1;
   background: var(--head);
@@ -303,6 +310,27 @@ table.plain td { white-space: normal; }
 }
 .toast.error { border-left-color: var(--err); }
 .toast.ok { border-left-color: var(--ok); }
+
+/* ------------------------------------------------------- upload loader */
+
+/* Clicks pass through so the loader never blocks work while a save uploads. */
+#upload-loader {
+  position: fixed; inset: 0; z-index: 110;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: none;
+}
+#upload-loader.hidden { display: none; }
+.loader-card {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 18px 22px;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.25);
+}
+.loader-logo { width: 72px; height: 72px; }
+.loader-ring { transform-origin: 512px 512px; animation: loader-spin .9s linear infinite; }
+.loader-text { font-size: 12.5px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes loader-spin { to { transform: rotate(360deg); } }
 .toast.warn { border-left-color: var(--warn); }
 
 /* ------------------------------------------------- site manager specifics */
@@ -454,3 +482,45 @@ table.plain td { white-space: normal; }
 }
 :root.has-bg tbody tr:hover { background-color: color-mix(in srgb, var(--hover) 80%, transparent); }
 :root.has-bg tbody tr.sel { background-color: color-mix(in srgb, var(--sel) 88%, transparent); }
+
+/* ---------------------------------------------------- site background colour
+   Set per site in the Site Manager (like FileZilla's "Background color").
+   --site-color is set inline by app.js; the tint is mixed with the theme so it
+   stays readable in light and dark themes.                                   */
+.list.tree .site-row.colored { box-shadow: inset 4px 0 0 var(--site-color); }
+.site-color-dot {
+  display: inline-block; width: 9px; height: 9px; margin-right: 6px;
+  border-radius: 50%; background: var(--site-color); vertical-align: 0;
+}
+.site-color-swatch {
+  display: inline-block; width: 22px; height: 22px; flex: 0 0 22px;
+  border-radius: 5px; border: 1px solid var(--border);
+}
+.site-color-swatch.none {
+  background: repeating-linear-gradient(45deg, transparent 0 4px, var(--border) 4px 5px);
+}
+.tabs-bar .server-tab.colored { box-shadow: inset 0 3px 0 var(--site-color); }
+.tabs-bar .server-tab.colored.active,
+:root.has-bg .tabs-bar .server-tab.colored.active {
+  background-color: color-mix(in srgb, var(--site-color) 16%, var(--panel));
+}
+#pane-remote.site-colored header,
+:root.has-bg #pane-remote.site-colored header {
+  background-color: color-mix(in srgb, var(--site-color) 16%, var(--panel));
+  box-shadow: inset 0 -2px 0 var(--site-color);
+}
+#statusbar.site-colored,
+:root.has-bg #statusbar.site-colored {
+  background-color: color-mix(in srgb, var(--site-color) 16%, var(--panel));
+  border-top: 2px solid var(--site-color);
+  color: var(--text);
+}
+.site-color-palette { display: flex; flex-wrap: wrap; gap: 6px; }
+.site-color-chip {
+  width: 20px; height: 20px; padding: 0;
+  border-radius: 50%; border: 1px solid var(--border); cursor: pointer;
+}
+.site-color-chip.none {
+  background: repeating-linear-gradient(45deg, transparent 0 4px, var(--border) 4px 5px);
+}
+.site-color-chip.active { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }

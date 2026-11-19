@@ -101,6 +101,7 @@ class SessionManager {
           connected: status.connected,
           connections: status.connections,
           host: status.info ? status.info.host : '',
+          color: status.info ? status.info.color || '' : '',
           path: status.info ? status.info.home : '',
           busy: entry.session.queue.some((q) => q.status === 'active'),
           queued: entry.session.queue.filter((q) => q.status === 'queued' || q.status === 'active').length,

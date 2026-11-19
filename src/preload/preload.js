@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld('api', {
     remove: call('local:delete'),
     reveal: call('local:reveal'),
     open: call('local:open'),
+    edit: call('local:edit'),
     pickDir: call('local:pickDir'),
     pickFile: call('local:pickFile'),
     pickImage: call('local:pickImage'),

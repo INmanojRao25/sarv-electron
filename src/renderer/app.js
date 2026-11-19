@@ -73,6 +73,53 @@ const THEMES = [
   { id: 'contrast', label: 'Dark · High contrast', dark: true, group: 'Dark' },
 ];
 
+/* --------------------------------------------------------- site colours */
+
+/**
+ * Per-site background colour, the same choices FileZilla's Site Manager offers.
+ * The colour marks the site in the list, its tab, the remote pane header and
+ * the status bar, so two servers (for example production and staging) are
+ * never confused. Values must match SITE_COLORS in src/main/store.js and the
+ * hex values COLOUR_HEX in src/main/filezilla.js. A site can also hold a
+ * custom "#rrggbb" colour picked with "Custom...".
+ */
+const SITE_COLORS = [
+  { value: '', label: 'None', hex: '' },
+  { value: 'red', label: 'Red', hex: '#e5484d' },
+  { value: 'green', label: 'Green', hex: '#30a46c' },
+  { value: 'blue', label: 'Blue', hex: '#3e63dd' },
+  { value: 'yellow', label: 'Yellow', hex: '#e5b800' },
+  { value: 'cyan', label: 'Cyan', hex: '#05a2c2' },
+  { value: 'magenta', label: 'Magenta', hex: '#d6409f' },
+  { value: 'orange', label: 'Orange', hex: '#f76b15' },
+  { value: 'purple', label: 'Purple', hex: '#8e4ec6' },
+  { value: 'pink', label: 'Pink', hex: '#e93d82' },
+  { value: 'teal', label: 'Teal', hex: '#12a594' },
+  { value: 'lime', label: 'Lime', hex: '#7cb518' },
+  { value: 'brown', label: 'Brown', hex: '#a07553' },
+  { value: 'indigo', label: 'Indigo', hex: '#3a5ccc' },
+  { value: 'navy', label: 'Navy', hex: '#1e3a8a' },
+  { value: 'gray', label: 'Gray', hex: '#8b8d98' },
+];
+
+const CUSTOM_SITE_COLOR = '__custom';
+
+function siteColorHex(value) {
+  if (/^#[0-9a-f]{6}$/i.test(value || '')) return value;
+  const found = SITE_COLORS.find((c) => c.value === value);
+  return found ? found.hex : '';
+}
+
+/** Tint the remote pane and status bar with the active tab's site colour. */
+function applySiteColor(value) {
+  const hex = siteColorHex(value);
+  for (const node of [$('#pane-remote'), $('#statusbar')]) {
+    node.classList.toggle('site-colored', Boolean(hex));
+    if (hex) node.style.setProperty('--site-color', hex);
+    else node.style.removeProperty('--site-color');
+  }
+}
+
 /* ------------------------------------------------------- custom themes */
 
 const CUSTOM_PREFIX = 'custom-';
@@ -222,13 +269,16 @@ function renderTabs() {
 
   for (const tab of app.tabs) {
     const active = tab.id === app.activeSessionId;
-    const cls = ['server-tab', active ? 'active' : '', tab.connected ? 'connected' : '', tab.busy ? 'busy' : '']
+    const colorHex = tab.connected ? siteColorHex(tab.color) : '';
+    const cls = ['server-tab', active ? 'active' : '', tab.connected ? 'connected' : '', tab.busy ? 'busy' : '', colorHex ? 'colored' : '']
       .filter(Boolean).join(' ');
+    if (active) applySiteColor(tab.connected ? tab.color : '');
     const label = tab.connected ? tab.title : 'Not connected';
     const suffix = tab.queued ? ` (${tab.queued})` : '';
 
     bar.append(el('button', {
       class: cls,
+      style: colorHex ? `--site-color:${colorHex}` : null,
       title: (tab.connected
         ? `${tab.title} - ${tab.path}\n${tab.connections} connection(s)` + (tab.editing ? `, ${tab.editing} file(s) being edited` : '')
         : 'Empty tab')
@@ -906,6 +956,19 @@ function remoteUrl(entry, withPassword) {
   return `${scheme}://${auth}${info.host}:${info.port}${entry.remotePath}`;
 }
 
+/* ========================================================= local files */
+
+/** Open a local file in the configured editor (VS Code by default). */
+async function editLocal(entry) {
+  const editor = L.unwrap(await window.api.local.edit({ path: entry.localPath }), 'Edit');
+  if (editor) log('ok', `Opened ${entry.localPath} in ${editor}`);
+}
+
+/** Open a local file with the macOS default app (images, PDFs and so on). */
+async function openLocalDefault(entry) {
+  L.unwrap(await window.api.local.open({ path: entry.localPath }), 'Open');
+}
+
 /* ========================================================= context menus */
 
 function localMenu(event, entries) {
@@ -913,7 +976,8 @@ function localMenu(event, entries) {
   const files = entries.filter((e) => !e.isDir);
   L.ctx(event.clientX, event.clientY, [
     entries.length && { label: 'Upload', action: () => upload(entries) },
-    files.length === 1 && { label: 'Open', action: () => window.api.local.open({ path: files[0].localPath }) },
+    files.length === 1 && { label: 'Edit', action: () => editLocal(files[0]) },
+    files.length === 1 && { label: 'Open with default app', action: () => openLocalDefault(files[0]) },
     entries.length === 1 && { label: 'Show in Finder', action: () => window.api.local.reveal({ path: entries[0].localPath }) },
     entries.length && 'sep',
     { label: 'Create directory', action: () => doMkdir('local', false) },
@@ -1025,6 +1089,71 @@ function renderQueue() {
   $('#status-queue').textContent = active
     ? `${active} transfer${active > 1 ? 's' : ''} in queue`
     : (buckets.done.length ? `${buckets.done.length} successful transfer${buckets.done.length > 1 ? 's' : ''}` : '');
+}
+
+/** Queue items already shown in a summary toast, keyed "sessionId:id". */
+const announcedTransfers = new Set();
+
+/**
+ * Show one toast per direction for the transfers that finished since the
+ * last time the queue went idle. Cancelled items get no toast because the
+ * user stopped them on purpose, and internal edit-flow transfers have their
+ * own message.
+ *
+ * @returns {boolean} true when any user-started transfer finished, so the
+ *   caller knows the panes need a refresh.
+ */
+function announceFinishedTransfers(sessionId) {
+  const fresh = (app.queues.get(sessionId) || []).filter((q) => {
+    const key = sessionId + ':' + q.id;
+    if (q.internal || announcedTransfers.has(key)) return false;
+    if (!['done', 'error', 'skipped', 'cancelled'].includes(q.status)) return false;
+    announcedTransfers.add(key);
+    return true;
+  });
+
+  for (const [direction, verb] of [['up', 'Upload'], ['down', 'Download']]) {
+    const items = fresh.filter((q) => q.direction === direction && q.status !== 'cancelled');
+    if (!items.length) continue;
+    const done = items.filter((q) => q.status === 'done');
+    const failed = items.filter((q) => q.status === 'error').length;
+    const skipped = items.filter((q) => q.status === 'skipped').length;
+
+    const parts = [];
+    if (done.length === 1) parts.push(`${verb} complete: ${done[0].name}`);
+    else if (done.length > 1) parts.push(`${verb} complete: ${done.length} files`);
+    if (failed) parts.push(`${failed} failed`);
+    if (skipped) parts.push(`${skipped} skipped`);
+    if (!done.length) parts[0] = `${verb}: ${parts[0]}`;
+
+    L.toast(parts.join(', '), failed ? 'error' : (skipped ? 'warn' : 'ok'));
+  }
+  return fresh.length > 0;
+}
+
+/* ------------------------------------------------------- upload loader */
+
+/** Local paths of edited files whose upload is still running. */
+const loaderUploads = new Map();
+
+function updateUploadLoader() {
+  const names = [...loaderUploads.values()];
+  $('#upload-loader').classList.toggle('hidden', !names.length);
+  if (names.length) {
+    $('#upload-loader .loader-text').textContent = names.length === 1
+      ? `Uploading ${names[0]}...`
+      : `Uploading ${names.length} files...`;
+  }
+}
+
+function showUploadLoader(localPath, remotePath) {
+  loaderUploads.set(localPath, remotePath.split('/').pop());
+  updateUploadLoader();
+}
+
+function hideUploadLoader(localPath) {
+  loaderUploads.delete(localPath);
+  updateUploadLoader();
 }
 
 function patchProgress(sessionId, id, transferred, size) {
@@ -1242,9 +1371,10 @@ async function showSiteManager(prefill) {
   }
 
   function siteRow(site, depth) {
+    const colorHex = siteColorHex(site.color);
     const row = el('button', {
-      class: 'site-row' + (site.id === selectedId && !draft ? ' active' : ''),
-      style: `padding-left:${8 + depth * 14}px`,
+      class: 'site-row' + (site.id === selectedId && !draft ? ' active' : '') + (colorHex ? ' colored' : ''),
+      style: `padding-left:${8 + depth * 14}px` + (colorHex ? `; --site-color:${colorHex}` : ''),
       draggable: true,
       title: `${site.user}@${site.host}:${site.port}${site.remotePath ? ' -> ' + site.remotePath : ''}`,
       onclick: () => {
@@ -1268,7 +1398,10 @@ async function showSiteManager(prefill) {
         ]);
       },
     }, [
-      el('span', { class: 'site-name', text: site.name || site.host }),
+      el('span', { class: 'site-name' }, [
+        colorHex ? el('span', { class: 'site-color-dot', title: 'Background color' }) : null,
+        site.name || site.host,
+      ]),
       el('small', { text: `${site.host}${site.remotePath ? '  ' + site.remotePath : ''}` }),
     ]);
     row.addEventListener('dragstart', (e) => {
@@ -1358,12 +1491,50 @@ async function showSiteManager(prefill) {
     const remoteInput = put('remotePath', el('input', { value: site.remotePath || '', placeholder: '/var/www/html', style: 'font-family:var(--mono)' }));
     const syncBox = put('syncBrowsing', el('input', { type: 'checkbox', checked: Boolean(site.syncBrowsing) }));
 
+    // A native <select> cannot colour its options on macOS, so a row of
+    // clickable swatches sits next to it to show every colour while choosing.
+    const isCustom = /^#[0-9a-f]{6}$/i.test(site.color || '');
+    const colorSelect = put('color', el('select', {}, SITE_COLORS.map((c) => el('option', { value: c.value, text: c.label }))
+      .concat([el('option', { value: CUSTOM_SITE_COLOR, text: 'Custom...' })])));
+    colorSelect.value = isCustom ? CUSTOM_SITE_COLOR : (SITE_COLORS.some((c) => c.value === site.color) ? site.color : '');
+    const colorPicker = put('customColor', el('input', {
+      type: 'color', value: isCustom ? site.color : '#8e4ec6', title: 'Pick a custom color',
+      style: 'width:46px; height:26px; padding:1px',
+    }));
+    const colorSwatch = el('span', { class: 'site-color-swatch' });
+    const palette = el('div', { class: 'site-color-palette' });
+    const selectedColor = () => (colorSelect.value === CUSTOM_SITE_COLOR ? colorPicker.value : colorSelect.value);
+    const paintSwatch = () => {
+      const custom = colorSelect.value === CUSTOM_SITE_COLOR;
+      colorPicker.style.display = custom ? '' : 'none';
+      colorSwatch.style.display = custom ? 'none' : '';
+      const hex = siteColorHex(selectedColor());
+      colorSwatch.classList.toggle('none', !hex);
+      colorSwatch.style.background = hex || '';
+      for (const chip of palette.children) chip.classList.toggle('active', chip.dataset.value === colorSelect.value);
+    };
+    for (const c of SITE_COLORS) {
+      palette.append(el('button', {
+        type: 'button',
+        class: 'site-color-chip' + (c.hex ? '' : ' none'),
+        style: c.hex ? `background:${c.hex}` : null,
+        title: c.label,
+        dataset: { value: c.value },
+        onclick: () => { colorSelect.value = c.value; paintSwatch(); },
+      }));
+    }
+    colorSelect.onchange = paintSwatch;
+    colorPicker.oninput = paintSwatch;
+    paintSwatch();
+
     detail.append(
       el('fieldset', {}, [
         el('legend', { text: 'General' }),
         el('div', { class: 'grid' }, [
           el('label', { text: 'Name:' }), put('name', el('input', { value: site.name || '' })),
           el('label', { text: 'Folder:' }), put('folder', el('input', { value: site.folder || '', placeholder: 'optional group' })),
+          el('label', { text: 'Background color:' }), el('div', { class: 'row' }, [colorSelect, colorSwatch, colorPicker]),
+          el('div', { class: 'full' }, [palette]),
           el('label', { text: 'Protocol:' }), protocol,
           el('label', { text: 'Host:' }), put('host', el('input', { value: site.host || '' })),
           el('label', { text: 'Port:' }), put('port', el('input', { value: site.port || '', size: 6, placeholder: 'default' })),
@@ -1411,6 +1582,7 @@ async function showSiteManager(prefill) {
       remotePath: fields.remotePath.value.trim(),
       localPath: fields.localPath.value.trim(),
       syncBrowsing: fields.syncBrowsing.checked,
+      color: fields.color.value === CUSTOM_SITE_COLOR ? fields.customColor.value : fields.color.value,
       comments: fields.comments.value.trim(),
     };
   }
@@ -1990,7 +2162,7 @@ async function init() {
     root: $('#pane-local'),
     side: 'local',
     onNavigate: (p) => navigateLocal(p),
-    onActivate: (entry) => window.api.local.open({ path: entry.localPath }),
+    onActivate: (entry) => editLocal(entry),
     onMenu: localMenu,
     onFocus: (side) => { app.activePane = side; },
     onDrop: () => download(app.remotePane.selectedEntries()),
@@ -2102,6 +2274,14 @@ async function init() {
         patchProgress(msg.sessionId, msg.id, msg.transferred, msg.size);
         break;
       case 'queue-idle':
+        // Announce before the auto-clear below removes the finished items.
+        if (!announceFinishedTransfers(msg.sessionId)) {
+          // Only edit-on-save uploads finished: their 'saved' event already
+          // refreshed the remote pane, so skip the second, slow listing.
+          if (app.settings.autoRemoveSuccessful) window.api.queue.clear({ sessionId: msg.sessionId });
+          refreshTabs();
+          break;
+        }
         if (app.settings.autoRemoveSuccessful) window.api.queue.clear({ sessionId: msg.sessionId });
         if (app.localPane.path) navigateLocal(app.localPane.path, true);
         if (fromActive && app.status.connected && app.remotePane.path) navigateRemote(app.remotePane.path, true);
@@ -2129,6 +2309,8 @@ async function init() {
         refreshTabs();
         break;
       case 'edit':
+        if (msg.action === 'uploading') showUploadLoader(msg.localPath, msg.remotePath);
+        if (msg.action === 'saved' || msg.action === 'failed') hideUploadLoader(msg.localPath);
         if (msg.action === 'saved') {
           L.toast('Uploaded changes to the server.', 'ok');
           if (fromActive && app.remotePane.path) navigateRemote(app.remotePane.path, true);
@@ -2302,6 +2484,17 @@ async function init() {
       case 'close-tab': closeTab(app.activeSessionId); break;
       case 'settings': showSettings(); break;
       case 'refresh': $('#btn-refresh').click(); break;
+      case 'select-all': {
+        // Text fields and open dialogs keep the normal text select-all;
+        // everywhere else it selects the files of the last used pane.
+        const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+        if (L.isModalOpen() || tag === 'input' || tag === 'textarea' || tag === 'select') {
+          document.execCommand('selectAll');
+        } else {
+          (app.activePane === 'remote' ? app.remotePane : app.localPane).selectAll();
+        }
+        break;
+      }
       case 'toggle-compare': toggleCompare(); break;
       case 'toggle-sync': toggleSync(); break;
       case 'disconnect': $('#btn-disconnect').click(); break;
@@ -2350,7 +2543,7 @@ async function init() {
       } else if (target.side === 'remote') {
         viewEdit(entry);
       } else {
-        window.api.local.open({ path: entry.localPath });
+        editLocal(entry);
       }
     }
   });

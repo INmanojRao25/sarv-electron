@@ -282,14 +282,16 @@ class EditManager {
     this.sessions.set(localPath, record);
 
     if (settings.watchEditedFiles) {
-      fs.watchFile(localPath, { interval: 700 }, (curr) => {
+      // A short poll interval and debounce keep the delay between the
+      // editor's save and the start of the upload under half a second.
+      fs.watchFile(localPath, { interval: 250 }, (curr) => {
         if (curr.mtimeMs === 0) return; // file removed
         if (curr.mtimeMs === record.mtime && curr.size === record.size) return;
         record.mtime = curr.mtimeMs;
         record.size = curr.size;
         // Editors can write in more than one step - debounce.
         clearTimeout(record.timer);
-        record.timer = setTimeout(() => this.handleSave(record), 400);
+        record.timer = setTimeout(() => this.handleSave(record), 200);
       });
       record.watcherOn = true;
     } else {
@@ -332,6 +334,8 @@ class EditManager {
     record.busy = true;
     record.status = 'uploading';
     this.emitSessions();
+    // Lets the renderer show its loader for the whole upload.
+    this.emit({ type: 'edit', action: 'uploading', localPath: record.localPath, remotePath: record.remotePath });
     try {
       const st = await fsp.stat(record.localPath);
       record.size = st.size;
@@ -345,6 +349,7 @@ class EditManager {
     } catch (err) {
       record.status = 'error';
       this.log('error', `Upload after save failed (${rpath.basename(record.remotePath)}): ${err.message}`);
+      this.emit({ type: 'edit', action: 'failed', localPath: record.localPath, remotePath: record.remotePath });
     } finally {
       record.busy = false;
       this.emitSessions();

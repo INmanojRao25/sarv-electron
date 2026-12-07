@@ -331,7 +331,7 @@ async function chooseTabTheme(id) {
     body: el('div', {}, [
       el('p', { style: 'margin:0 0 8px', text: tab && tab.connected ? tab.title : 'This tab' }),
       select,
-      el('p', { class: 'hint', text: 'Har SFTP tab ki apni theme ho sakti hai - tab badalte hi theme bhi badal jayegi.' }),
+      el('p', { class: 'hint', text: 'Each SFTP tab can have its own theme - the theme changes as soon as you switch tabs.' }),
     ]),
     buttons: [{ label: 'Cancel', value: null }, { label: 'Apply', value: 'ok', primary: true }],
   });
@@ -396,7 +396,7 @@ async function closeTab(id) {
   if (!res.ok && res.code === 'TAB_BUSY') {
     const ok = await L.confirm({
       title: 'Cannot close tab while busy.',
-      message: 'Is tab me transfers chal rahe hain.\n\nCancel current operation and close tab?',
+      message: 'Transfers are running in this tab.\n\nCancel current operation and close tab?',
       ok: 'Cancel transfers and close',
       danger: true,
     });
@@ -524,7 +524,7 @@ async function showThemeEditor(editId) {
       danger: true,
       keep: true,
       onClick: async () => {
-        const ok = await L.confirm({ title: 'Delete theme', message: `"${existing.label}" delete karein?`, ok: 'Delete', danger: true });
+        const ok = await L.confirm({ title: 'Delete theme', message: `Delete "${existing.label}"?`, ok: 'Delete', danger: true });
         if (!ok) return false;
         L.closeModal({ action: 'delete' });
         return false;
@@ -543,7 +543,7 @@ async function showThemeEditor(editId) {
         el('div', { class: 'full' }, [el('label', { class: 'inline' }, [darkBox, 'This is a dark theme'])]),
         ...rows,
       ]),
-      el('p', { class: 'hint', text: 'Baki colours (hover, selection, header, row stripes) inhi se nikal aate hain. Changes live dikh rahe hain.' }),
+      el('p', { class: 'hint', text: 'The other colours (hover, selection, header, row stripes) are derived from these. Changes are shown live.' }),
     ]),
     buttons,
   });
@@ -712,14 +712,22 @@ async function download(entries) {
   if (!entries.length) return;
   if (!app.status.connected) { L.toast('Not connected to any server.', 'warn'); return; }
   const res = await window.api.queue.download(on({ entries, localDir: app.localPane.path }));
-  if (L.unwrap(res, 'Download') !== null) setTimeout(() => navigateLocal(app.localPane.path, true), 400);
+  // The 'queue-idle' handler refreshes the panes when the transfers finish.
+  // Refresh now only for folders: they are created before any file moves
+  // (and an empty folder queues nothing, so no idle refresh would follow).
+  if (L.unwrap(res, 'Download') !== null && entries.some((e) => e.isDir)) {
+    navigateLocal(app.localPane.path, true);
+  }
 }
 
 async function upload(entries) {
   if (!entries.length) return;
   if (!app.status.connected) { L.toast('Not connected to any server.', 'warn'); return; }
   const res = await window.api.queue.upload(on({ entries, remoteDir: app.remotePane.path }));
-  if (L.unwrap(res, 'Upload') !== null) setTimeout(() => navigateRemote(app.remotePane.path, true), 400);
+  // Same rule as download(): the idle handler covers files, folders show now.
+  if (L.unwrap(res, 'Upload') !== null && entries.some((e) => e.isDir)) {
+    navigateRemote(app.remotePane.path, true);
+  }
 }
 
 /* ============================================================ view/edit */
@@ -735,7 +743,7 @@ async function viewEdit(entry, opts) {
   }));
 
   if (res.ok) {
-    L.toast(`Opened in ${res.data.editor}.\nSave karte hi server par upload ho jayega.`, 'ok');
+    L.toast(`Opened in ${res.data.editor}.\nIt will be uploaded to the server when you save.`, 'ok');
     refreshEditedPaths();
     return;
   }
@@ -1091,6 +1099,21 @@ function renderQueue() {
     : (buckets.done.length ? `${buckets.done.length} successful transfer${buckets.done.length > 1 ? 's' : ''}` : '');
 }
 
+let queueRenderFrame = 0;
+
+/**
+ * Rebuild the queue table once per animation frame at most. Updates from
+ * several tabs can arrive back to back; each rebuilds the whole table, so
+ * only the newest state is worth drawing.
+ */
+function scheduleRenderQueue() {
+  if (queueRenderFrame) return;
+  queueRenderFrame = requestAnimationFrame(() => {
+    queueRenderFrame = 0;
+    renderQueue();
+  });
+}
+
 /** Queue items already shown in a summary toast, keyed "sessionId:id". */
 const announcedTransfers = new Set();
 
@@ -1309,8 +1332,8 @@ async function showSiteManager(prefill) {
     const ok = await L.confirm({
       title: 'Delete folder',
       message: siteCount
-        ? `"${folderPath}" delete karein?\n\n${siteCount} site(s) delete nahi hongi - wo top level par chali jayengi.`
-        : `"${folderPath}" delete karein?`,
+        ? `Delete "${folderPath}"?\n\n${siteCount} site(s) will not be deleted - they will move to the top level.`
+        : `Delete "${folderPath}"?`,
       ok: 'Delete folder',
       danger: true,
     });
@@ -1554,7 +1577,7 @@ async function showSiteManager(prefill) {
         el('legend', { text: 'Advanced' }),
         el('div', { class: 'grid' }, [
           el('label', { text: 'Default remote directory:' }), remoteInput,
-          el('div', { class: 'full' }, [el('p', { class: 'hint', style: 'margin:0', text: 'Connect hote hi seedha isi path par khul jayega. Path na mile to server ka home khulega aur log me warning aayegi.' })]),
+          el('div', { class: 'full' }, [el('p', { class: 'hint', style: 'margin:0', text: 'This path opens right after connecting. If the path is not found, the server home directory opens and a warning is logged.' })]),
           el('label', { text: 'Default local directory:' }), el('div', { class: 'row' }, [localInput, el('button', {
             text: 'Browse...',
             onclick: async () => { const d = L.unwrap(await window.api.local.pickDir()); if (d) localInput.value = d; },
@@ -1627,17 +1650,17 @@ async function showSiteManager(prefill) {
       summary.append(
         el('p', { style: 'margin:0 0 8px', text: `${info.count} sites mile FileZilla ${info.version} me.` }),
         el('p', { class: 'hint', style: 'margin:0 0 4px; font-family:var(--mono); font-size:11.5px', text: info.path }),
-        el('p', { class: 'hint', style: 'margin:0 0 10px', text: `${info.folders.length} folders - ${info.withRemotePath} sites me remote path set hai - ${info.withPassword} me password hai.` }),
+        el('p', { class: 'hint', style: 'margin:0 0 10px', text: `${info.folders.length} folders - ${info.withRemotePath} sites have a remote path set - ${info.withPassword} have a password.` }),
       );
     } else {
-      summary.append(el('p', { style: 'margin:0 0 10px', text: 'FileZilla ki sitemanager.xml automatically nahi mili. File khud choose kar lein.' }));
+      summary.append(el('p', { style: 'margin:0 0 10px', text: 'FileZilla sitemanager.xml was not found automatically. Please choose the file yourself.' }));
     }
 
     const withPasswords = el('input', { type: 'checkbox', checked: true });
     const skipExisting = el('input', { type: 'checkbox' });
     summary.append(
-      el('div', {}, [el('label', { class: 'inline' }, [withPasswords, 'Passwords bhi import karo (Keychain me encrypted rahenge)'])]),
-      el('div', {}, [el('label', { class: 'inline' }, [skipExisting, 'Pehle se maujood sites ko chhod do (overwrite na karo)'])]),
+      el('div', {}, [el('label', { class: 'inline' }, [withPasswords, 'Also import passwords (they will be stored encrypted in the Keychain)'])]),
+      el('div', {}, [el('label', { class: 'inline' }, [skipExisting, 'Skip sites that already exist (do not overwrite)'])]),
     );
 
     const choice = await L.modal({
@@ -1666,26 +1689,26 @@ async function showSiteManager(prefill) {
 
     await reload(selectedId);
     const skippedNote = res.skipped && res.skipped.length ? `\n${res.skipped.length} entries skip hui (dekho message log).` : '';
-    L.toast(`Import done: ${res.added} naye, ${res.updated} update, ${res.unchanged} unchanged.${skippedNote}`, 'ok', 6000);
+    L.toast(`Import done: ${res.added} new, ${res.updated} updated, ${res.unchanged} unchanged.${skippedNote}`, 'ok', 6000);
   }
 
   async function exportSites() {
-    if (!app.sites.length) { L.toast('Export karne ke liye koi site nahi hai', 'warn'); return; }
+    if (!app.sites.length) { L.toast('There are no sites to export', 'warn'); return; }
     const withPasswords = el('input', { type: 'checkbox', checked: true });
     const choice = await L.modal({
       title: 'Export Site Manager entries',
       narrow: true,
       body: el('div', {}, [
-        el('p', { style: 'margin:0 0 10px', text: `${app.sites.length} sites FileZilla ke format (sitemanager.xml) me save hongi — FileZilla ya kisi dusre machine par import ho jayengi.` }),
-        el('div', {}, [el('label', { class: 'inline' }, [withPasswords, 'Passwords bhi include karo'])]),
-        el('p', { class: 'hint', text: 'Dhyan rakhein: FileZilla format me password base64 me hota hai, encrypted nahi. File ko sambhal kar rakhein.' }),
+        el('p', { style: 'margin:0 0 10px', text: `${app.sites.length} sites will be saved in FileZilla format (sitemanager.xml) and can be imported into FileZilla or on another machine.` }),
+        el('div', {}, [el('label', { class: 'inline' }, [withPasswords, 'Also include passwords'])]),
+        el('p', { class: 'hint', text: 'Note: the FileZilla format stores passwords in base64, not encrypted. Keep this file safe.' }),
       ]),
       buttons: [{ label: 'Cancel', value: null }, { label: 'Export...', value: 'go', primary: true }],
     });
     if (choice !== 'go') return;
 
     const res = L.unwrap(await window.api.filezilla.export({ withPasswords: withPasswords.checked }), 'Export');
-    if (res) L.toast(`${res.count} sites export ho gayi:\n${res.path}`, 'ok', 6000);
+    if (res) L.toast(`${res.count} sites exported:\n${res.path}`, 'ok', 6000);
   }
 
   /* ---------------------------------------------------------------- open */
@@ -1887,7 +1910,7 @@ async function showSettings() {
       el('legend', { text: 'Appearance' }),
       el('div', { class: 'grid' }, [
         el('label', { text: 'Theme:' }), theme,
-        el('div', { class: 'full' }, [el('p', { class: 'hint', style: 'margin:0', text: 'Theme turant apply hoti hai. Cancel karoge to purani wapas aa jayegi. Kisi ek tab ki alag theme chahiye to us tab par right-click karein.' })]),
+        el('div', { class: 'full' }, [el('p', { class: 'hint', style: 'margin:0', text: 'The theme applies immediately. Cancel restores the previous one. To give a single tab its own theme, right-click that tab.' })]),
 
         el('label', { text: 'Your own theme:' }), el('div', { class: 'row' }, [
           el('button', {
@@ -1904,7 +1927,7 @@ async function showSettings() {
             text: 'Edit this theme...',
             onclick: async () => {
               if (!theme.value.startsWith(CUSTOM_PREFIX)) {
-                L.toast('Pehle koi apni banayi hui theme choose karein, ya "Create new theme..." dabayein.', 'warn');
+                L.toast('First choose one of your own themes, or click "Create new theme...".', 'warn');
                 return;
               }
               const saved = await showThemeEditor(theme.value.slice(CUSTOM_PREFIX.length));
@@ -1929,7 +1952,7 @@ async function showSettings() {
         el('label', { text: 'Image fit:' }), bgFit,
         el('label', { text: 'Panel opacity:' }), el('div', { class: 'row' }, [bgVeil, veilOut]),
         el('label', { text: 'Dim the image:' }), el('div', { class: 'row' }, [bgDim, dimOut]),
-        el('div', { class: 'full' }, [el('p', { class: 'hint', style: 'margin:0', text: 'Apni koi bhi image background bana sakte hain. Panel opacity kam karoge to image zyada dikhegi; dim badhane se text zyada saaf padhega.' })]),
+        el('div', { class: 'full' }, [el('p', { class: 'hint', style: 'margin:0', text: 'You can use any image as the background. Lower panel opacity shows more of the image; more dim makes text easier to read.' })]),
       ]),
     ]),
     el('fieldset', {}, [
@@ -2108,8 +2131,8 @@ async function connectSite(id, opts) {
       title: 'Already connected in this tab',
       narrow: true,
       body: el('div', {}, [
-        el('p', { style: 'margin:0 0 6px', text: `Ye tab abhi ${app.status.info.host} se juda hua hai.` }),
-        el('p', { class: 'hint', style: 'margin:0', text: 'Naye tab me connect karein to dono server ek saath khule rahenge.' }),
+        el('p', { style: 'margin:0 0 6px', text: `This tab is currently connected to ${app.status.info.host}.` }),
+        el('p', { class: 'hint', style: 'margin:0', text: 'Connect in a new tab to keep both servers open at the same time.' }),
       ]),
       buttons: [
         { label: 'Cancel', value: null },
@@ -2268,7 +2291,7 @@ async function init() {
       }
       case 'queue':
         app.queues.set(msg.sessionId, msg.items);
-        renderQueue();
+        scheduleRenderQueue();
         break;
       case 'progress':
         patchProgress(msg.sessionId, msg.id, msg.transferred, msg.size);
@@ -2320,7 +2343,7 @@ async function init() {
       case 'edit-prompt':
         L.confirm({
           title: 'File has been modified',
-          message: `"${msg.name}" edit kiya gaya hai.\n\nServer par upload karna hai?`,
+          message: `"${msg.name}" has been edited.\n\nUpload it to the server?`,
           ok: 'Upload',
         }).then((yes) => {
           if (yes) window.api.edit.upload({ sessionId: msg.sessionId, localPath: msg.localPath, unedit: false });
@@ -2548,7 +2571,7 @@ async function init() {
     }
   });
 
-  log('info', 'Sarv Electron ready. Quickconnect ya Site Manager se connect karein.');
+  log('info', 'Sarv Electron ready. Connect with Quickconnect or the Site Manager.');
 }
 
 init();

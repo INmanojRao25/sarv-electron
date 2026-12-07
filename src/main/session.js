@@ -13,6 +13,11 @@ let seq = 0;
 const nextId = () => 'tx' + (seq += 1);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+// Minimum gap between two full queue updates sent to the renderer. Progress
+// bars have their own, separate 'progress' events, so this only delays status
+// changes (queued -> active -> done) by at most this long.
+const QUEUE_EMIT_MS = 150;
+
 /**
  * One server connection, plus the transfer queue for it.
  *
@@ -37,6 +42,8 @@ class Session {
     this.running = false;
     this.settings = {};
     this._controlChain = Promise.resolve();
+    this._queueTimer = null;     // throttle window for pushQueue()
+    this._queuePending = false;  // a queue change arrived inside the window
   }
 
   /* ------------------------------------------------------------- limits */
@@ -87,7 +94,47 @@ class Session {
     this.emit({ type: 'log', level, message, time: Date.now() });
   }
 
+  /**
+   * Tell the renderer the queue changed, at most once per QUEUE_EMIT_MS.
+   *
+   * Every call would otherwise send the whole queue and make the renderer
+   * rebuild its table; a worker calls this twice per file, so a large folder
+   * transfer flooded the UI. The first change goes out at once, changes inside
+   * the window are folded into one trailing update, so the last state always
+   * arrives. Callers that need the state delivered right now use flushQueue().
+   */
   pushQueue() {
+    if (this._queueTimer) {
+      this._queuePending = true;
+      return;
+    }
+    this.emitQueue();
+    this._queueTimer = setTimeout(() => {
+      this._queueTimer = null;
+      if (this._queuePending) {
+        this._queuePending = false;
+        this.pushQueue();
+      }
+    }, QUEUE_EMIT_MS);
+  }
+
+  /**
+   * Send a held-back queue update immediately and end the throttle window.
+   * Used before 'queue-idle' (the renderer reads final statuses for its
+   * summary toast) and before a tab closes (no update may arrive after it).
+   */
+  flushQueue() {
+    if (this._queueTimer) {
+      clearTimeout(this._queueTimer);
+      this._queueTimer = null;
+    }
+    if (this._queuePending) {
+      this._queuePending = false;
+      this.emitQueue();
+    }
+  }
+
+  emitQueue() {
     this.emit({
       type: 'queue',
       items: this.queue.map((it) => ({
@@ -438,7 +485,10 @@ class Session {
         this.running = false;
         // A per-direction limit can leave work behind when a slot frees up.
         if (this.queue.some((q) => q.status === 'queued') && this.isConnected()) this.run();
-        else this.emit({ type: 'queue-idle' });
+        else {
+          this.flushQueue();
+          this.emit({ type: 'queue-idle' });
+        }
       });
   }
 

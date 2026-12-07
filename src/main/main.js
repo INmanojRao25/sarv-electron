@@ -33,10 +33,21 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   if (isDev) win.webContents.openDevTools({ mode: 'detach' });
 
-  // External links open in the real browser, never inside the app.
+  // External links open in the real browser, never inside the app. Only web
+  // and mail links are handed to the OS: file:// or custom schemes could
+  // launch local programs.
+  const openOutside = (url) => {
+    if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
+  };
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    openOutside(url);
     return { action: 'deny' };
+  });
+  // The window must keep showing the bundled UI (it has the preload API).
+  // A link or script that tries to navigate it away is sent outside instead.
+  win.webContents.on('will-navigate', (event, url) => {
+    event.preventDefault();
+    openOutside(url);
   });
 
   win.on('closed', () => {

@@ -72,6 +72,9 @@ class SessionManager {
       throw err;
     }
     entry.session.cancelQueued();
+    // Deliver the cancelled state now; a throttled update arriving after the
+    // renderer dropped this tab would bring its queue back as a ghost.
+    entry.session.flushQueue();
     entry.edits.stopAll();
     await entry.session.disconnect().catch(() => {});
 

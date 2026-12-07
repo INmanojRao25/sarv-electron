@@ -121,18 +121,49 @@ function filePath(name) {
   return path.join(baseDir(), name);
 }
 
+/**
+ * Read a JSON file from userData, or return `fallback` when it is missing.
+ *
+ * A file that exists but does not parse is copied aside as
+ * "<name>.corrupt-<timestamp>" first. Without that, the next save would
+ * overwrite it with the (empty) fallback and the user's saved sites would be
+ * lost with no way to recover them.
+ */
 function readJson(name, fallback) {
+  const file = filePath(name);
+  let raw;
   try {
-    const raw = fs.readFileSync(filePath(name), 'utf8');
+    raw = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    return fallback;   // missing or unreadable: nothing to protect
+  }
+  try {
     const data = JSON.parse(raw);
     return data == null ? fallback : data;
   } catch (err) {
+    try {
+      fs.copyFileSync(file, `${file}.corrupt-${Date.now()}`);
+      console.error(`[store] ${name} could not be parsed; a copy was kept next to it.`);
+    } catch (copyErr) { /* best effort; the fallback is still returned */ }
     return fallback;
   }
 }
 
+/**
+ * Write a JSON file atomically: write a temp file, then rename it over the
+ * old one. A crash or full disk mid-write leaves the previous file intact
+ * instead of a truncated one.
+ */
 function writeJson(name, data) {
-  fs.writeFileSync(filePath(name), JSON.stringify(data, null, 2), 'utf8');
+  const file = filePath(name);
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try { fs.unlinkSync(tmp); } catch (cleanupErr) { /* temp may not exist */ }
+    throw err;
+  }
 }
 
 function canEncrypt() {
@@ -170,8 +201,19 @@ function getSettings() {
   return Object.assign({}, DEFAULT_SETTINGS, readJson('settings.json', {}));
 }
 
+/**
+ * Merge a patch from the renderer into the saved settings.
+ *
+ * Only keys that exist in DEFAULT_SETTINGS are accepted. Settings such as
+ * editorCommand are later executed, so the renderer must not be able to add
+ * arbitrary keys the main process might start to trust.
+ */
 function setSettings(patch) {
-  const next = Object.assign(getSettings(), patch || {});
+  const allowed = {};
+  for (const [key, value] of Object.entries(patch || {})) {
+    if (Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, key)) allowed[key] = value;
+  }
+  const next = Object.assign(getSettings(), allowed);
   writeJson('settings.json', next);
   return next;
 }

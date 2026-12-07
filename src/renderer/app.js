@@ -1998,7 +1998,7 @@ async function showSettings() {
         el('label', { text: 'Transfer mode:' }), transferMode,
         el('div', { class: 'full' }, [el('label', { class: 'inline' }, [transferModeFallback, 'Allow fall back to other transfer mode on failure'])]),
         el('label', { text: 'ASCII extensions:' }), asciiExtensions,
-        el('div', { class: 'full' }, [el('p', { class: 'hint', style: 'margin:0', text: 'Auto picks ASCII for text files by extension and binary for everything else. ASCII converts line endings (CRLF on the server, LF locally). Separate extensions with spaces.' })]),
+        el('div', { class: 'full' }, [el('p', { class: 'hint', style: 'margin:0', text: 'Auto picks ASCII for text files by extension and binary for everything else. ASCII converts line endings between Windows (CRLF) and the server (LF); on macOS and Linux both use LF, so text files are sent unchanged at full speed. Separate extensions with spaces.' })]),
         el('div', { class: 'full' }, [el('label', { class: 'inline' }, [confirmDelete, 'Confirm before deleting files'])]),
       ]),
     ]),

@@ -63,11 +63,19 @@ class Throttle extends Transform {
 }
 
 /**
- * ASCII transfer mode. SFTP has no protocol-level ASCII type, so the line
- * ending conversion FileZilla performs is done here for both backends.
+ * ASCII transfer mode: convert between this machine's line endings and the
+ * server's. SFTP has no protocol-level ASCII type, so the conversion is done
+ * here for both backends.
  *
- *   direction 'to-remote' : LF  -> CRLF  (upload)
- *   direction 'to-local'  : CRLF -> LF   (download)
+ * Servers are taken to be Unix (LF), which is what SFTP and nearly all FTP
+ * servers run. The conversion is therefore only needed on a Windows client
+ * (CRLF) - see NATIVE_CRLF and needsLineEndingConversion():
+ *
+ *   direction 'to-remote' : CRLF -> LF    (upload)
+ *   direction 'to-local'  : LF   -> CRLF  (download)
+ *
+ * This used to be the other way round (LF -> CRLF on upload), which put CRLF
+ * line endings into files on Unix servers and broke shell scripts there.
  *
  * Both directions carry state across chunk boundaries, so a CRLF split between
  * two reads is still converted correctly.
@@ -81,12 +89,12 @@ class AsciiLineEndings extends Transform {
   }
 
   _transform(chunk, _encoding, callback) {
-    callback(null, this.toRemote ? this._encode(chunk) : this._decode(chunk));
+    callback(null, this.toRemote ? this._decode(chunk) : this._encode(chunk));
   }
 
   _flush(callback) {
     // A trailing CR was held back waiting to see whether an LF followed.
-    if (!this.toRemote && this.pendingCR) {
+    if (this.toRemote && this.pendingCR) {
       this.pendingCR = false;
       callback(null, Buffer.from([13]));
       return;
@@ -161,4 +169,19 @@ function isAsciiTransfer(fileName, mode, extensions) {
   return list.includes(ext);
 }
 
-module.exports = { Throttle, AsciiLineEndings, DEFAULT_ASCII_EXTENSIONS, isAsciiTransfer };
+/** This machine writes text files with CRLF line endings. */
+const NATIVE_CRLF = process.platform === 'win32';
+
+/**
+ * Whether an ASCII (text) transfer actually has to rewrite line endings.
+ * On macOS and Linux the local and server line endings are both LF, so a
+ * text file is copied byte for byte and can use the fast parallel transfer
+ * path (fastGet / fastPut) instead of the slower stream with a converter.
+ */
+function needsLineEndingConversion() {
+  return NATIVE_CRLF;
+}
+
+module.exports = {
+  Throttle, AsciiLineEndings, DEFAULT_ASCII_EXTENSIONS, isAsciiTransfer, needsLineEndingConversion,
+};

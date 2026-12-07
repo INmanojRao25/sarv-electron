@@ -25,6 +25,14 @@ class SftpAdapter {
     this.onLog = onLog || (() => {});
     this.client = new Client('sarv-electron');
     this.connected = false;
+    this.onClose = null;   // set by Session: called when the server drops us
+  }
+
+  /** The socket closed while we still thought we were connected. */
+  _lost() {
+    if (!this.connected) return;   // disconnect() already cleared it
+    this.connected = false;
+    if (this.onClose) this.onClose();
   }
 
   async connect(cfg) {
@@ -48,6 +56,8 @@ class SftpAdapter {
     }
 
     this.client.on('error', (err) => this.onLog('error', 'SFTP: ' + err.message));
+    this.client.on('end', () => this._lost());
+    this.client.on('close', () => this._lost());
 
     // Phase timings, so a slow connect can be blamed on the right step
     // (DNS/TCP, key exchange, authentication, SFTP subsystem, first realpath).

@@ -250,6 +250,11 @@ function register(getWindow) {
   handle('remote:createFile', async (payload) => {
     const session = sessionOf(payload);
     const full = rpath.join(payload.path, payload.name);
+    // Uploading the empty file would truncate an existing one to 0 bytes.
+    // Same rule as local:createFile above.
+    if (await session.withControl((a) => a.exists(full))) {
+      throw new Error('A file with that name already exists');
+    }
     const tmp = path.join(app.getPath('temp'), `sarv-electron-empty-${Date.now()}`);
     await fsp.writeFile(tmp, '');
     try {

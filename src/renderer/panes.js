@@ -22,6 +22,7 @@ function FilePane(opts) {
     compare: null,            // Map(name -> 'only'|'diff'|'newer'|'same')
     hideIdentical: false,
     editing: new Set(),       // remote paths currently being edited
+    totals: { files: 0, dirs: 0, bytes: 0 },  // of the rows last rendered
   };
 
   /* ------------------------------------------------------------ helpers */
@@ -134,7 +135,7 @@ function FilePane(opts) {
           if (state.selection.has(item.name)) state.selection.delete(item.name);
           else state.selection.add(item.name);
           state.lastClicked = item.name;
-          render();
+          paintSelection();
         } else if (e.shiftKey && state.lastClicked) {
           const names = list.map((i) => i.name);
           const a = names.indexOf(state.lastClicked);
@@ -142,7 +143,7 @@ function FilePane(opts) {
           if (a >= 0 && b >= 0) {
             for (let i = Math.min(a, b); i <= Math.max(a, b); i += 1) state.selection.add(names[i]);
           }
-          render();
+          paintSelection();
         } else {
           selectOnly(item.name);
         }
@@ -171,16 +172,35 @@ function FilePane(opts) {
     }
 
     pathInput.value = state.path;
+    state.totals = { files, dirs, bytes };
+    paintStatus();
+  }
+
+  function paintStatus() {
     const sel = selectedItems();
+    const { files, dirs, bytes } = state.totals;
     statusBar.textContent = sel.length
       ? `Selected ${sel.length} item${sel.length > 1 ? 's' : ''}. Total size: ${L.fmtSize(sel.reduce((n, i) => n + (i.size || 0), 0))}`
       : `${files} file${files === 1 ? '' : 's'} and ${dirs} director${dirs === 1 ? 'y' : 'ies'}. Total size: ${L.fmtSize(bytes)}`;
   }
 
+  /**
+   * Show a selection change without rebuilding the table. A click used to
+   * call render(), which recreated every row; in a large directory that made
+   * each click visibly slow. Only the 'sel' class and the status line depend
+   * on the selection, so only those are updated.
+   */
+  function paintSelection() {
+    tbody.querySelectorAll('tr[data-name]').forEach((tr) => {
+      tr.classList.toggle('sel', state.selection.has(tr.dataset.name));
+    });
+    paintStatus();
+  }
+
   function selectOnly(name) {
     state.selection = new Set([name]);
     state.lastClicked = name;
-    render();
+    paintSelection();
   }
 
   /* ------------------------------------------------------------- events */
@@ -226,7 +246,7 @@ function FilePane(opts) {
     if (e.target.closest('tr[data-name]')) return;
     e.preventDefault();
     state.selection = new Set();
-    render();
+    paintSelection();
     opts.onMenu(e, []);
   });
 
@@ -252,13 +272,25 @@ function FilePane(opts) {
       render();
     },
     setShowHidden(v) { state.showHidden = v; render(); },
-    setCompare(map, hideIdentical) { state.compare = map; state.hideIdentical = hideIdentical; render(); },
-    setEditing(paths) { state.editing = new Set(paths || []); render(); },
+    // Both are called after every listing; most of the time nothing changed
+    // (compare is off, no file is being edited), so skip the extra rebuild.
+    setCompare(map, hideIdentical) {
+      if (!map && !state.compare && hideIdentical === state.hideIdentical) return;
+      state.compare = map;
+      state.hideIdentical = hideIdentical;
+      render();
+    },
+    setEditing(paths) {
+      const next = new Set(paths || []);
+      const same = next.size === state.editing.size && [...next].every((p) => state.editing.has(p));
+      state.editing = next;
+      if (!same) render();
+    },
     selectedEntries() { return selectedItems().map(entryFor); },
     // Only the rows the user can see, so a filter or hidden files are respected.
     selectAll() {
       state.selection = new Set(visibleItems().map((i) => i.name));
-      render();
+      paintSelection();
     },
     items() { return state.items; },
     joinPath,

@@ -26,7 +26,7 @@ Files produced on macOS:
 
 | File | For |
 |---|---|
-| `dist/Sarv Electron-1.0.0-arm64.dmg` | Apple Silicon - drag to Applications |
+| `dist/Sarv Electron-<version>-arm64.dmg` | Apple Silicon - drag to Applications |
 | `dist/mac-arm64/Sarv Electron.app` | unpacked app, runs directly |
 
 Only Apple Silicon is built. To also produce an Intel `.dmg`, add `"x64"` to
@@ -65,15 +65,12 @@ xattr -dr com.apple.quarantine "/Applications/Sarv Electron.app"
 Prefer `-dr com.apple.quarantine` over `xattr -cr`: the latter strips every
 extended attribute rather than the one that is in the way.
 
-These builds carry no bundle code signature at all — electron-builder is run with
-`CSC_IDENTITY_AUTO_DISCOVERY=false`, so `Contents/_CodeSignature` is absent and
-`codesign --verify` reports "code has no resources but signature indicates they
-must be present". Only the linker's own ad-hoc signature on the binary is present.
-An ad-hoc bundle signature can be applied after installing:
-
-```bash
-codesign --force --deep --sign - "/Applications/Sarv Electron.app"
-```
+These builds are ad-hoc signed only. electron-builder runs with
+`CSC_IDENTITY_AUTO_DISCOVERY=false` (there is no Apple Developer certificate),
+so `build/after-pack.js` applies an ad-hoc bundle signature after packing and
+checks it with `codesign --verify --strict`. An ad-hoc signature carries no
+identity, so Gatekeeper still warns about a downloaded copy (hence the `xattr`
+step above).
 
 Fixing this permanently requires the Apple Developer Program ($99/yr); then set the
 `CSC_LINK` / `CSC_KEY_PASSWORD` env vars and enable notarization.
@@ -107,8 +104,9 @@ builds use `build/icon.icns`.
 **Connection**
 - Quickconnect bar: protocol (SFTP / FTP / FTPS), host, user, password, port
 - Site Manager: saved sites grouped into folders, filter box, logon type
-  (password / key file / SSH agent). Passwords are encrypted in the macOS Keychain
-  (Electron `safeStorage`) and never stored in plain text.
+  (password / key file / SSH agent). Passwords are encrypted with the macOS Keychain
+  (Electron `safeStorage`). If the Keychain is not available, they are stored
+  base64-encoded (not encrypted) as a fallback.
 
 **Multiple servers at once (tabs)**
 - A tab bar above the remote pane — each tab has its own server, remote path and queue
@@ -142,9 +140,11 @@ builds use `build/icon.icns`.
 - Settings -> Transfers -> Transfer mode: **Auto**, **ASCII** or **Binary**
 - Auto picks ASCII for text files by extension (and for extensionless files)
   and binary for everything else; the extension list is editable
-- ASCII converts line endings — CRLF on the server, LF locally — and the
-  conversion is applied client-side for both SFTP and FTP, so the two protocols
-  behave identically
+- ASCII converts line endings between this machine and the server (assumed to
+  be Unix, LF). On Windows that means CRLF locally and LF on the server; on
+  macOS and Linux both sides use LF, so text files are copied unchanged on the
+  fast transfer path. The conversion is applied client-side for both SFTP and
+  FTP, so the two protocols behave identically
 - "Allow fall back to other transfer mode on failure" retries a failed ASCII
   transfer once as binary
 

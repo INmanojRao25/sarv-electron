@@ -28,9 +28,8 @@ xattr -dr com.apple.quarantine "/Applications/Sarv Electron.app"
 Prefer `-dr com.apple.quarantine` over `xattr -cr`, which strips every extended
 attribute rather than just the one in the way.
 
-This build has no bundle code signature, so `codesign --verify` will complain
-about it. You can apply an ad-hoc one yourself after installing:
-`codesign --force --deep --sign - "/Applications/Sarv Electron.app"`
+The macOS bundle is ad-hoc signed, not signed with a developer certificate,
+so Gatekeeper still warns about a downloaded copy until you run the command above.
 
 **Windows** — run the installer. SmartScreen will warn about an unknown
 publisher: choose **More info** -> **Run anyway**. You can pick the install

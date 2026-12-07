@@ -26,6 +26,14 @@ class FtpAdapter {
     this.client = new ftp.Client(30000);
     this.client.ftp.verbose = false;
     this.connected = false;
+    this.onClose = null;   // set by Session: called when the server drops us
+  }
+
+  /** The control socket closed while we still thought we were connected. */
+  _lost() {
+    if (!this.connected) return;   // disconnect() already cleared it
+    this.connected = false;
+    if (this.onClose) this.onClose();
   }
 
   async connect(cfg) {
@@ -40,6 +48,10 @@ class FtpAdapter {
       secureOptions: { rejectUnauthorized: false },
     });
     this.connected = true;
+    // Watch the control socket as it is after login (for FTPS this is the
+    // TLS socket that replaced the plain one).
+    const socket = this.client.ftp && this.client.ftp.socket;
+    if (socket && typeof socket.once === 'function') socket.once('close', () => this._lost());
     const timings = { auth: Date.now() - t0 };
     const home = await this.client.pwd().catch(() => '/');
     timings.realpath = Date.now() - t0;
@@ -126,9 +138,15 @@ class FtpAdapter {
     const head = stages[0];
     stages.reduce((prev, next) => prev.pipe(next)).pipe(out);
 
-    await this._withProgress(onProgress, expectedTotal, () =>
-      this.client.downloadTo(head, remotePath));
-    await done;
+    try {
+      await this._withProgress(onProgress, expectedTotal, () =>
+        this.client.downloadTo(head, remotePath));
+      await done;
+    } catch (err) {
+      // Close the file handle; the caller removes the partial file.
+      out.destroy();
+      throw err;
+    }
   }
 
   async upload(localPath, remotePath, onProgress, expectedTotal, options) {
@@ -142,8 +160,13 @@ class FtpAdapter {
     const source = fs.createReadStream(localPath);
     const tail = stages.reduce((prev, next) => prev.pipe(next), source);
 
-    await this._withProgress(onProgress, expectedTotal, () =>
-      this.client.uploadFrom(tail, remotePath));
+    try {
+      await this._withProgress(onProgress, expectedTotal, () =>
+        this.client.uploadFrom(tail, remotePath));
+    } finally {
+      // A failed upload leaves the read stream open and its fd leaked.
+      source.destroy();
+    }
   }
 
   async mkdir(remotePath) {

@@ -181,6 +181,13 @@ class EditManager {
     this.emit = emit;
     this.getSettings = getSettings;
     this.sessions = new Map(); // localPath -> record
+    this.opening = new Set();  // localPaths whose open() has not finished yet
+  }
+
+  /** Which server the session is on now, so an edit cannot follow a reconnect elsewhere. */
+  serverKey() {
+    const info = this.session.info;
+    return info ? `${info.protocol}://${info.user}@${info.host}:${info.port}` : '';
   }
 
   log(level, message) {
@@ -236,12 +243,24 @@ class EditManager {
 
     const localPath = this.localPathFor(remotePath);
     const existing = this.sessions.get(localPath);
-    if (existing && !options.force && !options.reopen) {
+    // The record is only stored after the download and editor launch, so a
+    // second quick View/Edit of the same file must be stopped here or both
+    // would install a watcher and the first one would be orphaned.
+    if ((existing && !options.force && !options.reopen) || this.opening.has(localPath)) {
       const err = new Error('The selected file is already being edited: ' + remotePath);
       err.code = 'ALREADY_EDITING';
       err.localPath = localPath;
       throw err;
     }
+    this.opening.add(localPath);
+    try {
+      return await this.openUnlocked(remotePath, size, options, localPath, existing, settings);
+    } finally {
+      this.opening.delete(localPath);
+    }
+  }
+
+  async openUnlocked(remotePath, size, options, localPath, existing, settings) {
 
     const cfg = resolveEditorConfig(remotePath, settings);
 
@@ -269,6 +288,7 @@ class EditManager {
       localPath,
       remotePath,
       host: (this.session.info || {}).host || '',
+      server: this.serverKey(),
       editor,
       mtime: stat.mtimeMs,
       size: stat.size,
@@ -276,6 +296,7 @@ class EditManager {
       lastUpload: 0,
       status: 'watching',
       busy: false,
+      pending: false,   // a save arrived while an upload was running
       timer: null,
       watcherOn: false,
     };
@@ -323,10 +344,22 @@ class EditManager {
   }
 
   async upload(record) {
-    if (record.busy) return;
+    if (record.busy) {
+      // Upload again once the current one ends, or this save is lost.
+      record.pending = true;
+      return;
+    }
     if (!this.session.isConnected()) {
       record.status = 'offline';
       this.log('error', `Cannot upload ${rpath.basename(record.remotePath)}: not connected to any server.`);
+      this.emitSessions();
+      return;
+    }
+    if (record.server && record.server !== this.serverKey()) {
+      // The tab reconnected to a different server; the same path there is a
+      // different file and must not be overwritten.
+      record.status = 'error';
+      this.log('error', `Not uploading ${rpath.basename(record.remotePath)}: it was opened from a different server.`);
       this.emitSessions();
       return;
     }
@@ -353,6 +386,10 @@ class EditManager {
     } finally {
       record.busy = false;
       this.emitSessions();
+    }
+    if (record.pending && this.sessions.get(record.localPath) === record) {
+      record.pending = false;
+      await this.upload(record);
     }
   }
 
